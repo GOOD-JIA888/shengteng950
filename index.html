@@ -9131,7 +9131,7 @@ addEventListener('DOMContentLoaded',()=>{
 </style>
 <style>
 #stage[data-finish=plan]{background:#f5f7f3!important}
-#stage[data-finish=wire]{background:radial-gradient(#d9dcd5 .65px,transparent .85px) center/22px 22px,#fafaf6!important}
+#stage[data-finish=wire]{background:#fafaf8!important}
 #stage.structureOnly #legend{display:none}
 #stage #tray #wireCables{font-size:13px;width:auto;padding:0 10px;white-space:nowrap}
 #stage #tray #wireCables[aria-pressed=true]{background:#d1fa61;color:#202820}
@@ -13858,7 +13858,7 @@ updateCableButton()
 V()
 }
 for(const [key,name] of [['solid','拟真'],['plan','白模'],['wire','线框']]){
-let el=document.createElement('button');el.dataset.key=key;el.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="'+({solid:'M12 2 22 7 22 17 12 22 2 17 2 7Z M2 7 12 12 22 7 M12 12V22',plan:'M12 2 22 7 12 12 2 7Z M2 11 12 16 22 11 M2 15 12 20 22 15',wire:'M12 2 22 7 22 17 12 22 2 17 2 7Z M2 7 12 12 22 7 M12 2V22 M2 17 12 12 22 17'})[key]+'"/></svg>'+name;el.title=({solid:'拟真 · 保留材质与光影',plan:'白模 · 无纹理正交视图',wire:'线框 · 可见结构边线'})[key];el.onclick=()=>choose24(key);el.setAttribute('aria-pressed',key==='solid');bar24.append(el)}
+let el=document.createElement('button');el.dataset.key=key;el.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="'+({solid:'M12 2 22 7 22 17 12 22 2 17 2 7Z M2 7 12 12 22 7 M12 12V22',plan:'M12 2 22 7 12 12 2 7Z M2 11 12 16 22 11 M2 15 12 20 22 15',wire:'M12 2 22 7 22 17 12 22 2 17 2 7Z M2 7 12 12 22 7 M12 2V22 M2 17 12 12 22 17'})[key]+'"/></svg>'+name;el.title=({solid:'拟真 · 保留材质与光影',plan:'白模 · 中性灰阶与清晰标识',wire:'线框 · 可见结构边线'})[key];el.onclick=()=>choose24(key);el.setAttribute('aria-pressed',key==='solid');bar24.append(el)}
 for(const [name,dir] of [['正',[0,0,1]],['背',[0,0,-1]],['侧',[1,0,0]],['俯',[0,1,.00001]]]){
 let btn=document.createElement('button');btn.className='axis24';btn.textContent=name;btn.title=name+'视图';btn.onclick=()=>bi(dir);bar24.append(btn)}
 const cableButton=document.createElement('button'),stageR4=document.getElementById('stage')
@@ -13898,7 +13898,8 @@ p=instanceMatrix*p;norm=mat3(instanceMatrix)*norm;
 vec4 mv=modelViewMatrix*p;n=normalize(normalMatrix*norm);z=-mv.z;gl_Position=projectionMatrix*mv;}`,
 fragmentShader:`varying vec3 n;varying float z;
 void main(){gl_FragColor=vec4(normalize(n)*.5+.5,clamp(.52+log2(max(z,.01))*.06,.01,1.));}`})
-// Technical ink is composited over flat geometry. Cables are drawn only in the base pass.
+// The depth mask never writes colour. Only optional routing overlays and ink reach the canvas.
+const wireDepth=new Xe({colorWrite:false,depthWrite:true,depthTest:true})
 const edgePass=new si({transparent:true,depthWrite:false,depthTest:false,
 uniforms:{image:{value:lineRT.texture},px:{value:new Zt()}},
 vertexShader:`varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}`,
@@ -13914,15 +13915,18 @@ void main(){
  vec4 c=texture2D(image,v);
  float x=ink(c,texture2D(image,v+vec2(px.x,0.)));
  float y=ink(c,texture2D(image,v+vec2(0.,px.y)));
- gl_FragColor=vec4(.15,.17,.16,max(x,y));
+ float inkAlpha=max(x,y);
+ if(inkAlpha<.01)discard;
+ gl_FragColor=vec4(.15,.17,.16,inkAlpha);
 }`})
 let sheetMesh=new Re(new mn(2,2),edgePass);sheetMesh.frustumCulled=false;sheetScene.add(sheetMesh)
-function drawEdges(cam,skip){
+function drawEdges(cam,skip,overlay){
  const last=s.overrideMaterial,rt=o.getRenderTarget(),auto=o.autoClear,alpha=o.getClearAlpha();
  const width=e.width,height=e.height;
  lineRT.setSize(width,height);edgePass.uniforms.px.value.set(1/width,1/height);
- o.render(s,cam);
  try{
+  o.setClearAlpha(0);
+  if(overlay)o.render(s,cam);else o.clear(true,true,true);
   for(const obj of skip)obj.visible=false;
   s.overrideMaterial=technical;o.setClearAlpha(0);o.setRenderTarget(lineRT);o.render(s,cam);
   o.setRenderTarget(rt);o.autoClear=false;o.render(sheetScene,sheetCam);
@@ -13931,7 +13935,7 @@ function drawEdges(cam,skip){
   for(const obj of skip)obj.visible=true;
  }
 }
-// Matte clay: no texture or reflected environment, only broad orientation values.
+// Keep printed luminance and part values, but remove specular response and hue.
 function clayR4(shader){
  shader.vertexShader='varying vec3 clayN;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
  #include <begin_vertex>
@@ -13943,8 +13947,19 @@ function clayR4(shader){
  clayN=normalMatrix*clayNormal;`);
  shader.fragmentShader='varying vec3 clayN;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
  vec3 n4=clayN/max(.0001,length(clayN));
- float light4=clamp(.73+.21*n4.y-.095*n4.x+.035*n4.z,.43,.97);
- diffuseColor.rgb*=light4;`);
+ #include <color_fragment>
+ float light4=clamp(.82+.14*n4.y-.085*n4.x+.03*n4.z,.60,1.);
+ float y4=clamp(dot(diffuseColor.rgb,vec3(.2126,.7152,.0722)),0.,1.);
+ float tone4=.105+.66*pow(y4,.60);
+ #ifdef USE_MAP
+ // Remap ink independently so dark housing colours do not swallow bright type.
+ float print4=dot(sampledDiffuseColor.rgb,vec3(.2126,.7152,.0722));
+ float ink4=smoothstep(.022,.64,print4);
+ tone4=mix(.018,.94,ink4);
+ light4=mix(light4,1.,.52);
+ #endif
+ vec3 tint4=diffuse.r>1.5?vec3(.89,1.,.58):vec3(.977,.992,1.);
+ diffuseColor.rgb=tint4*tone4*light4;`);
 }
 // R2: preserve signal colours, lift painted panels and retain deep recesses.
 function studioR2(shader){
@@ -13957,37 +13972,43 @@ function studioR2(shader){
  diffuseColor.rgb=mix(vec3(.968,.986,.987)*toneR2,sourceR2,signalR2);`);
 }
 function render24(cam){
-let skip=[],old=[],flag=o.shadowMap.enabled,plain=finish24!=='solid',wire=finish24==='wire'
+let overlay=false,skip=[],old=[],flag=o.shadowMap.enabled,plain=finish24!=='solid',wire=finish24==='wire'
 o.shadowMap.enabled=!plain
 s.traverseVisible(obj=>{
-if(!obj.isMesh){if(wire&&(obj.isLine||obj.isPoints||obj.isSprite))skip.push(obj);return}
-let m=obj.material
-if(!m||Array.isArray(m))return
-if(obj===w||obj===R||obj===_?.shadow||obj.renderOrder===-2){if(plain){old.push([obj,m,true]);obj.visible=false}return}
-if(!m.visible||!m.colorWrite||m.isShaderMaterial||!m.color||obj.renderOrder>=4){
- if(wire)skip.push(obj);
+if(!obj.isMesh){
+ if(wire&&(obj.isLine||obj.isPoints||obj.isSprite)){old.push([obj,obj.material,true]);obj.visible=false}
  return
 }
+let m=obj.material
+if(!m)return
+if(obj===w||obj===R||obj===_?.shadow||obj.renderOrder===-2){if(plain){old.push([obj,m,true]);obj.visible=false}return}
 const plane=d?.cableMaterials?.indexOf(m)??-1;
-if(obj.parent===Q){if(wire)skip.push(obj);return}
-if(wire&&plane>=0&&stageR4.dataset.mode!=='links'&&!(wireCables&&stageR4.dataset.mode==='overview')){
- old.push([obj,m,true]);obj.visible=false;return
+if(wire){
+ if(obj.parent===Q){
+  skip.push(obj);overlay=true;return
+ }
+ if(plane>=0){
+  if(!m.visible||!(stageR4.dataset.mode==='links'||(wireCables&&stageR4.dataset.mode==='overview'))){
+   old.push([obj,m,true]);obj.visible=false;return
+  }
+  skip.push(obj);overlay=true
+ }else{
+  if(m.visible===false||m.colorWrite===false||m.isShaderMaterial||m.transparent||obj.geometry?.type==='TubeGeometry'){
+   old.push([obj,m,true]);obj.visible=false;return
+  }
+  old.push([obj,m,false]);obj.material=wireDepth;return
+ }
 }
-if(wire&&(plane>=0||m.transparent||obj.geometry?.type==='TubeGeometry')){
- skip.push(obj);
- if(plane<0&&m.transparent&&!m.map)return
-}
-
+if(Array.isArray(m)||!m.visible||!m.colorWrite||m.isShaderMaterial||!m.color||obj.parent===Q||(!plain&&obj.renderOrder>=4))return
 if(m.isMeshBasicMaterial&&!m.map&&!plain)return
 let row=cache24.get(m)
 if(!row){row={};cache24.set(m,row);m.addEventListener('dispose',()=>{for(let z of Object.values(row))z.dispose()})}
 let next=row[finish24]
 if(!next){next=row[finish24]=plain?new Xe():m.clone();if(plain){if(!wire&&plane<0)next.onBeforeCompile=clayR4}else next.onBeforeCompile=next.isMeshStandardMaterial?studioR2:m.onBeforeCompile}
-next.color.copy(m.color);next.opacity=m.opacity;next.transparent=m.transparent;next.side=m.side;next.vertexColors=m.vertexColors;next.depthWrite=m.depthWrite;next.map=plain?null:m.map;
-if(plain){
+next.color.copy(m.color);next.opacity=m.opacity;next.transparent=m.transparent;next.side=m.side;next.vertexColors=m.vertexColors;next.depthWrite=m.depthWrite;next.map=wire?null:m.map;
+if(plain&&plane>=0){
  next.vertexColors=false;
- next.color.setHex(plane>=0?(plane===0?0x819e9c:0xa3aebe):wire?0xfafaf6:0xf8faf7)
- if(m.map&&(m.transparent||m.alphaTest>0))next.map=m.map
+ next.color.setHex(plane===0?0x819e9c:0xa3aebe)
 }
 next.alphaTest=m.alphaTest;next.depthTest=m.depthTest;next.visible=m.visible
 // Follow the original part selection on every frame, including deselection.
@@ -13995,8 +14016,8 @@ if(next.emissive&&m.emissive){
  next.emissive.copy(m.emissive);
  next.emissiveIntensity=m.emissiveIntensity;
 }
-if(plain&&m.emissive?.getHex()===5514257){
- next.color.setHex(wire?0xffe6c8:0xe2f7a5);
+if(plain&&!wire&&m.emissive?.getHex()===5514257){
+ next.color.setRGB(2,2,2)
 }
 if(wire&&plane>=0){
  next.color.copy(m.color);
@@ -14009,7 +14030,7 @@ else if(!plain&&next.isMeshStandardMaterial){const alloy=m.metalness>=.45;
  next.normalMap=m.normalMap;next.roughnessMap=m.roughnessMap;}
 old.push([obj,m,false]);obj.material=next
 })
-try{if(wire)drawEdges(cam,skip);else o.render(s,finish24==='plan'?ortho24:cam)}finally{for(let [obj,m,hidden] of old){obj.material=m;if(hidden)obj.visible=true}o.shadowMap.enabled=flag}
+try{if(wire)drawEdges(cam,skip,overlay);else o.render(s,finish24==='plan'?ortho24:cam)}finally{for(let [obj,m,hidden] of old){obj.material=m;if(hidden)obj.visible=true}o.shadowMap.enabled=flag}
 }
 ;function q(A){let E=_?.core?.root;_&&_===m&&!E?.visible&&rt();let H=E?.visible&&!M.has(v?.root)?E:_?.root??d.root;if(!N&&!M.has(H)){let J=H===E?E.children.find(U=>U.visible):H;o.compile(J,A,s),J.traverseVisible(({material:U})=>$(U?.map))}else if(E?.visible){let J=_.core.parts.find(({object:U})=>U.visible);$(J.top.material.map)}render24(A),N||M.add(H)}let et=[],nt=[];function G(A,E){P(),N&&(oe(null),mt(!1)),_&&Ft(null),m&&p.chip!==A.chip&&(T(m.root),T(m.shadow),m=null),b&&p.model==="flex"!=(A.model==="flex")&&(T(b.root),T(b.shadow),b=null),g&&p.model!==A.model&&(T(g.root),T(g.shadow),g=null);let H=new Set;d&&(d.root.traverse(({material:lt})=>{lt?.map?.userData.shared&&H.add(lt.map)}),s.remove(d.root),et.push(d.root)),p?.model!==A.model&&(W&&T(W.root),R&&T(R),X=Z=R=void 0,W=null),p=A,A.model==="a2"?(d=g3(),d.route=lt=>d.paths.get(lt.id),d.cabinets=Array.from({length:4},(lt,At)=>({x:fi(At),z:0})),Object.assign(d,{baseY:-10.43,d:5.28,span:30,depth:10.56})):d=u4(A,E),s.add(d.root),d.root.traverse(lt=>{lt.isMesh&&(lt.castShadow=lt.receiveShadow=!lt.material.isMeshBasicMaterial,H.delete(lt.material.map))});for(let lt of H)L.delete(lt),lt.dispose();if(A.rows>1||d.centralBank){let lt=new Ge(new ln(5.54,20.55,d.d*2+.08),new Xe({colorWrite:!1}),A.count),At=new Ie;if(d.cabinets.forEach(({x:St,z:dt},xt)=>lt.setMatrixAt(xt,At.makeTranslation(St,.026,dt))),lt.renderOrder=-5,d.root.add(lt),A.cards!==8192){d.occlusion=new Le,d.occlusion.renderOrder=-1;for(let St of d.root.children)d.cableMaterials.includes(St.material)&&d.occlusion.add(new Re(St.geometry,lt.material));d.root.add(d.occlusion)}}let J=new Ge(new mn,new Xe({color:1515824,map:S,transparent:!0,depthWrite:!1}),A.count*2),U=new An;U.rotation.x=-Math.PI/2;let ct=new we,pt=A.model==="a2"?6.58:5.9;d.cabinets.forEach(({x:lt,z:At},St)=>{for(let dt=0;dt<2;dt++)U.scale.set((pt+1.4*dt)*2.43,(d.d*2+2*dt)*2.43,1),U.position.set(lt+.82*dt,d.baseY,At-.81*dt),U.updateMatrix(),J.setMatrixAt(St*2+dt,U.matrix),J.setColorAt(St*2+dt,ct.setScalar(dt?3.1:1))}),J.material.opacity=.48,J.renderOrder=-2,d.root.add(J),at()}function at(){w.position.y=_?_.floorY-.02:N?-.95:d.baseY-.01;let A=Math.max(d.span,d.depth);w.scale.setScalar(_?.24:N?.41:Math.max(1,A/32)),l.minDistance=_?1.2:N?2:6.8,l.maxDistance=_?190:N?400:Math.max(400,A*18),a.far=l.maxDistance+2*A,a.updateProjectionMatrix(),l.maxPolarAngle=N||_?.kind==="npu"?Math.PI-.03:Math.PI/2,s.environmentIntensity=_?.53:N?.55:.43;let E=_?_.kind==="npu"?11:6:N?["850","850e","650e"].includes(p.model)?18:11:Math.max(24,A*.81);f.position.set(-17,23,16).multiplyScalar(Math.max(1,E/22)),Object.assign(f.shadow.camera,{left:-E,right:E,top:E,bottom:-E,near:1,far:Math.max(66,3.82*E)}),f.shadow.camera.updateProjectionMatrix(),f.shadow.normalBias=_?.004:N?.009:Math.max(.023,E*.0011),V()}function V(){o.shadowMap.needsUpdate=!0,Pe()}let I=new oo,K=new Zt,it,ut,ft,B=!0,st=!1,O=null,W,N=!1,X,Z,R,F,k,j=null,Q=new Le;s.add(Q);let ot=document.getElementById("flow"),yt=Array.from(ot.children),Lt=0,Et=new D,te=new ds(1,14,10),z=matchMedia("(prefers-reduced-motion: reduce)").matches;function P(){for(let A of Q.children)A.geometry!==te&&A.geometry.dispose(),nt.push(A.material);F&&(F.traverse(A=>{A.material?.emissive&&A.material.emissive.setHex(0)}),F=null),O=null,k=null,ot.hidden=!0,Q.clear(),Pe()}function bt(A,E=null){let H=A&&_?g.select(A):null;if(H&&_.atlasTopology&&O?.curve===H.curve)return Pe();P(),A&&(O=H??E??d.route(A),Lt=ht(O),O.upper&&ht(O.upper),ot.hidden=z)}function ht(A){let{curve:E,samples:H,radius:J}=A,U=_?.026:p.model==="650e"?.019:J+.028;function ct(St,dt,xt,kt){let Vt=new Re(St,new Xe({color:dt,opacity:xt,transparent:!0,depthTest:!1,depthWrite:!1}));return Vt.renderOrder=kt,Q.add(Vt),Vt}let pt=!!A.terminals;ct(new Ao(E,H.length-1,U*2.6,8),16737570,pt?.18:.24,4);let lt=new Ao(E,H.length-1,U,8),At=ct(lt,16739106,1,5);if(pt){At.material.depthTest=!0;let St=lt.attributes.uv,dt=A.distances,xt=Math.max(.84,dt.at(-1)/96);for(let Vt=0;Vt<H.length;Vt++)for(let he=0;he<=8;he++)St.setX(9*Vt+he,dt[Vt]/xt);let kt=new Re(lt,new si({depthWrite:!1,depthFunc:El,transparent:!0,vertexShader:`varying float segment;
           void main() {
