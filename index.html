@@ -9048,7 +9048,69 @@ header{box-shadow:none;border-bottom:1px solid #e0e3e4}header button[data-mode]{
 .clean25 #stage #focus25{background:#25292b;color:white;position:fixed;bottom:0;left:50%;transform:translateX(-50%);z-index:10}
 @media(max-width:950px){#stage #explode .preset25{display:none}#stage #tray .toolbar{max-width:calc(100vw - 26px)}}
 @media(max-width:550px){#stage #legend{bottom:120px}#stage #viewcube{bottom:106px}#stage #tray .toolbar{width:288px}#stage #tray .toolbar>button:not(#focus25){width:31px;height:33px}}
-</style></head>
+</style><style id="immersive-r1">
+:root{--ink:#171c1c;--muted:#596462;--line:#dce1df;--acid:#d1fa61;--paper:#f5f7f6;--red:#cc511b}
+body header{background:var(--paper);border:0;box-shadow:none}
+#stage:not([data-finish=wire]):not([data-finish=plan]){background:radial-gradient(ellipse 80% 68% at 50% 47%,white 0%,#f5f7f6 72%,#e7ecea 115%)!important}
+header nav button[data-mode] svg{display:none}
+header nav button[data-mode]{letter-spacing:.02em;color:#58615f;transition:color .16s}
+header nav button[data-mode]:hover{color:#111}
+header nav button[data-mode][aria-pressed=true]{background:linear-gradient(transparent 57%,var(--acid) 57% 70%,transparent 70%);box-shadow:none}
+header nav button[data-mode]::after{display:none}
+#stage #heading h1{font-size:clamp(23px,2.45vw,44px);letter-spacing:-.04em;font-weight:550}
+#stage #inspector,dialog,#stage #explode{border-radius:12px;border:1px solid #14272214;box-shadow:0 12px 40px #1027230d;background:#ffffffef;backdrop-filter:blur(20px)}
+#stage #tray .toolbar{box-shadow:0 8px 28px #13211e14;border:1px solid #14272212;background:#ffffffed;backdrop-filter:blur(14px);border-radius:28px;padding:5px;gap:3px}
+#stage #tray #finish24{background:transparent;padding:0;margin:0;gap:0}
+#stage #tray #finish24 button,#stage #tray .toolbar>button{border-radius:22px}
+#stage #tray #finish24 button[aria-pressed=true]{background:#202624;color:white}
+#stage #tray #finish24 .axis24[aria-pressed=true]{background:var(--acid);color:#19211b}
+#stage #tray #focus25{background:#edf1ee;color:#25332d}
+#stage #tray #focus25:hover,#stage #tray #focus25[aria-pressed=true]{background:var(--acid);color:#151a17}
+#stage #tray .toolbar:not(.expanded)>:is(#out,#in,#spin,#label,.separator){display:none}
+#stage #tray #moreR1{width:38px;height:34px;font:bold 15px monospace;letter-spacing:1px}
+#stage #tray #moreR1[aria-expanded=true]{background:#e8eeea}
+#stage #legend button{background:transparent;border:none;font-size:12px}
+body.clean25 header{display:none}
+body.clean25 #stage{height:100dvh;--center:50%!important}
+body.clean25 #stage #tray{left:50%!important;bottom:18px}
+body.clean25 #stage #tray .toolbar{padding:0;background:transparent;backdrop-filter:none;border:none;box-shadow:none}
+body.clean25 #stage #tray #focus25{position:static;transform:none;opacity:.6;background:white;padding:0 16px}
+body.clean25 #stage #tray #focus25:is(:hover,:focus-visible){opacity:1}
+body :is(button,select,input):focus-visible{outline:2px solid #25685b;outline-offset:2px}
+@media(max-width:720px){#stage #tray .toolbar{width:min(306px,94vw);border-radius:19px}header nav button[data-mode]{font-size:12px;letter-spacing:0}#stage #heading h1{font-size:19px}}
+@media(prefers-reduced-motion:reduce){#stage #tray,header nav button[data-mode]{transition:none}}
+#stage[data-mode=overview] :is(#heading,#legend,#viewcube,#tray,#annotations){transition:opacity .2s ease}
+#stage[data-mode=overview].orbit-r1 :is(#heading,#legend,#viewcube,#tray,#annotations){opacity:.12;pointer-events:none}
+@media(prefers-reduced-motion:reduce){#stage[data-mode=overview].orbit-r1 :is(#heading,#legend,#viewcube,#tray,#annotations){opacity:1}}
+@media(max-width:360px){header nav button[data-mode]{font-size:10px}}
+</style>
+<script>
+addEventListener('DOMContentLoaded',()=>{
+ const bar=document.querySelector('#tray .toolbar'),more=document.createElement('button');
+ more.id='moreR1';more.textContent='···';
+ function expand(on){
+ bar.classList.toggle('expanded',on);
+ more.setAttribute('aria-expanded',on);
+ more.title=on?'收起视图工具':'更多工具 · 缩放、旋转与标注';
+ more.setAttribute('aria-label',more.title)
+ }
+ expand(false);more.onclick=()=>expand(!bar.classList.contains('expanded'));bar.append(more);
+ const stage=document.querySelector('#stage'),canvas=document.querySelector('#view');
+ let start;
+ const restore=()=>{start=null;stage.classList.remove('orbit-r1')};
+ canvas.addEventListener('pointerdown',e=>{start=e});
+ canvas.addEventListener('pointermove',e=>{
+ if(start&&start.pointerId===e.pointerId&&Math.hypot(start.clientX-e.clientX,start.clientY-e.clientY)>6){
+ stage.classList.add('orbit-r1');start=null
+ }
+ });
+ for(const type of ['pointerup','pointercancel','blur'])window.addEventListener(type,restore,true);
+ bar.addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&bar.classList.contains('expanded')&&!document.body.classList.contains('clean25')){
+ e.stopPropagation();expand(false);more.focus()}
+ });
+})
+</script></head>
 <body>
 <header>
   <div class="brand">
@@ -13743,7 +13805,7 @@ uniform float windowStrength;
         float crosshair = (1.0-smoothstep(.0,.068,max(line.x*aa.x,line.y*aa.y))) * thin;
         float fade = 1. - smoothstep(14.,39.,length(p));
         gl_FragColor = vec4(.24,.32,.41, (.092*thin+.26*crosshair)*fade);
-      }`}));return e.rotation.x=-Math.PI/2,e.renderOrder=-4,e}function QA(){return Ht(512,512,e=>{e.fillStyle="black";for(let[t,n,r]of[[55,.28,270],[23,.25,240],[9,.48,220],[3,.72,201]])e.filter=`blur(${t}px)`,e.globalAlpha=n,e.fillRect((512-r)/2,(512-r)/2,r,r)})}function C4(e,t,n,r,i=()=>!0){let o=new sd({canvas:e,alpha:!0,antialias:!0,powerPreference:"high-performance"}),s=new _a,a=new Mr(19,1,.13,2600),l=new th(a,e);l.enableDamping=!0,l.dampingFactor=.18,l.zoomToCursor=!0,l.rotateSpeed=.65,l.maxPolarAngle=Math.PI*.5,l.minDistance=6.8,l.maxDistance=230;function c(){let A=new eh,E=new Ul(o);s.environment=E.fromScene(A,.036).texture,E.dispose(),A.dispose()}c(),e.addEventListener("webglcontextrestored",()=>{M=new WeakSet,L=new WeakSet,c(),V()}),s.environmentIntensity=.30;let f=new Al(16775925,2.56);f.position.set(-17,23,16);let u=new Al(14740991,2.07);u.position.set(12,15,-14);let h=new nf(16777215,11909832,.18);s.add(f,u,h);let d,p,g,m,x,v,y,b,_=null;o.shadowMap.enabled=!0,o.shadowMap.autoUpdate=!1,o.shadowMap.needsUpdate=!0,o.shadowMap.type=f0,f.castShadow=!0,f.shadow.mapSize.set(2048,2048),f.shadow.normalBias=.021,f.shadow.bias=-13e-5;let S=QA(),w=JA();w.position.y=-10.43,s.add(w);function C(A,E,H,J,U,ct){let pt=new Re(new mn(J*2.43,U*2.43),new Xe({color:1515824,map:S,transparent:!0,opacity:ct,depthWrite:!1}));return pt.rotation.x=-Math.PI/2,pt.position.set(A,E,H),pt.renderOrder=-2,pt}function T(A){s.remove(A);let E=new Set;A.traverse(H=>{H.geometry&&E.add(H.geometry),H.material&&(E.add(H.material),H.material.map&&!H.material.map.userData.shared&&H.material.map!==S&&E.add(H.material.map)),H.isInstancedMesh&&E.add(H)}),E.forEach(H=>H.dispose())}let M=new WeakSet,L=new WeakSet;function $(A){if(!A?.isCanvasTexture||L.has(A))return;let E=A.image;A.image=E.getContext("2d").getImageData(0,0,E.width,E.height);try{o.initTexture(A),L.add(A)}finally{A.image=E}}let tt=new WeakSet;function rt(){let A;for(let{object:E}of m.parts)!E.visible||tt.has(E)||(E.traverseVisible(({material:H})=>{let J=H?.map;J?.paint&&(J.image,A??(A=[]),A.push(J))}),tt.add(E));A&&M.has(m.root)&&A.forEach($)}
+      }`}));return e.rotation.x=-Math.PI/2,e.renderOrder=-4,e}function QA(){return Ht(512,512,e=>{e.fillStyle="black";for(let[t,n,r]of[[55,.28,270],[23,.25,240],[9,.48,220],[3,.72,201]])e.filter=`blur(${t}px)`,e.globalAlpha=n,e.fillRect((512-r)/2,(512-r)/2,r,r)})}function C4(e,t,n,r,i=()=>!0){let o=new sd({canvas:e,alpha:!0,antialias:!0,powerPreference:"high-performance"}),s=new _a,a=new Mr(19,1,.13,2600),l=new th(a,e);l.enableDamping=!0,l.dampingFactor=.18,l.zoomToCursor=!0,l.rotateSpeed=.65,l.maxPolarAngle=Math.PI*.5,l.minDistance=6.8,l.maxDistance=230;function c(){let A=new eh,E=new Ul(o);s.environment=E.fromScene(A,.036).texture,E.dispose(),A.dispose()}c(),e.addEventListener("webglcontextrestored",()=>{M=new WeakSet,L=new WeakSet,c(),V()}),s.environmentIntensity=.42;let f=new Al(0xfffaf1,2.34);f.position.set(-17,23,16);let u=new Al(0xdcf0ff,1.68);u.position.set(12,15,-14);let h=new nf(0xf8fcff,0xbfc8ca,.26);s.add(f,u,h);let d,p,g,m,x,v,y,b,_=null;o.shadowMap.enabled=!0,o.shadowMap.autoUpdate=!1,o.shadowMap.needsUpdate=!0,o.shadowMap.type=f0,f.castShadow=!0,f.shadow.mapSize.set(2048,2048),f.shadow.normalBias=.021,f.shadow.bias=-13e-5;let S=QA(),w=JA();w.position.y=-10.43,s.add(w);function C(A,E,H,J,U,ct){let pt=new Re(new mn(J*2.43,U*2.43),new Xe({color:1515824,map:S,transparent:!0,opacity:ct,depthWrite:!1}));return pt.rotation.x=-Math.PI/2,pt.position.set(A,E,H),pt.renderOrder=-2,pt}function T(A){s.remove(A);let E=new Set;A.traverse(H=>{H.geometry&&E.add(H.geometry),H.material&&(E.add(H.material),H.material.map&&!H.material.map.userData.shared&&H.material.map!==S&&E.add(H.material.map)),H.isInstancedMesh&&E.add(H)}),E.forEach(H=>H.dispose())}let M=new WeakSet,L=new WeakSet;function $(A){if(!A?.isCanvasTexture||L.has(A))return;let E=A.image;A.image=E.getContext("2d").getImageData(0,0,E.width,E.height);try{o.initTexture(A),L.add(A)}finally{A.image=E}}let tt=new WeakSet;function rt(){let A;for(let{object:E}of m.parts)!E.visible||tt.has(E)||(E.traverseVisible(({material:H})=>{let J=H?.map;J?.paint&&(J.image,A??(A=[]),A.push(J))}),tt.add(E));A&&M.has(m.root)&&A.forEach($)}
 let axis24=[0,0,1],saved24=null,finish24='solid',cache24=new WeakMap(),ortho24=new of()
 const bar24=document.createElement('div');bar24.id='finish24';bar24.role='group';bar24.ariaLabel='模型显示方式'
 document.querySelector('#tray .toolbar').prepend(bar24)
@@ -13837,6 +13899,16 @@ float finish25=.21+.59*pow(clamp(value25,0.,1.),.28);
 diffuseColor.rgb=mix(vec3(.966,.988,1.)*finish25,original25,signal25);`)
 }
 
+// R2: preserve signal colours, lift painted panels and retain deep recesses.
+function studioR2(shader){
+ shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+ vec3 sourceR2=diffuseColor.rgb;
+ float yR2=clamp(dot(sourceR2,vec3(.2126,.7152,.0722)),0.,1.);
+ float rangeR2=max(sourceR2.r,max(sourceR2.g,sourceR2.b))-min(sourceR2.r,min(sourceR2.g,sourceR2.b));
+ float signalR2=smoothstep(.10,.34,rangeR2/max(.08,yR2));
+ float toneR2=mix(.027+.72*yR2,.44+.37*sqrt(yR2),smoothstep(.025,.29,yR2));
+ diffuseColor.rgb=mix(vec3(.968,.986,.987)*toneR2,sourceR2,signalR2);`);
+}
 function render24(cam){
 let old=[],flag=o.shadowMap.enabled,plain=finish24!=='solid',wire=finish24==='wire'
 o.shadowMap.enabled=!plain
@@ -13849,10 +13921,13 @@ if(wire){if(m.transparent&&m.opacity<.12){old.push([obj,m,true]);obj.visible=fal
 let row=cache24.get(m)
 if(!row){row={};cache24.set(m,row);m.addEventListener('dispose',()=>{for(let z of Object.values(row))z.dispose()})}
 let next=row[finish24]
-if(!next){next=row[finish24]=plain?new Xe():m.clone();next.onBeforeCompile=porcelain}
+if(!next){next=row[finish24]=plain?new Xe():m.clone();next.onBeforeCompile=plain?porcelain:next.isMeshStandardMaterial?studioR2:m.onBeforeCompile}
 next.color.copy(m.color);next.opacity=m.opacity;next.transparent=m.transparent;next.side=m.side;next.vertexColors=m.vertexColors;next.depthWrite=m.depthWrite;next.map=clean24(m.map);next.alphaTest=m.alphaTest
 if(wire){next.wireframe=true;next.map=null;next.color.setHex(0x414b51);next.transparent=true;next.opacity=.37}
-else if(!plain&&next.isMeshStandardMaterial){next.roughness=.69;next.metalness=.095;next.normalMap=null;next.roughnessMap=null;}
+else if(!plain&&next.isMeshStandardMaterial){const alloy=m.metalness>=.45;
+ next.roughness=alloy?Math.max(.31,Math.min(.48,m.roughness)):Math.max(.51,Math.min(.8,m.roughness));
+ next.metalness=alloy?Math.min(.68,m.metalness):m.metalness*.60;
+ next.normalMap=m.normalMap;next.roughnessMap=m.roughnessMap;}
 old.push([obj,m,false]);obj.material=next
 })
 try{if(wire)drawEdges(cam);else o.render(s,finish24==='plan'?ortho24:cam)}finally{for(let [obj,m,hidden] of old){obj.material=m;if(hidden)obj.visible=true}o.shadowMap.enabled=flag}
