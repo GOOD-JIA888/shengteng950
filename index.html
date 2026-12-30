@@ -9022,7 +9022,7 @@ nav button {
 </style><style>
 :root{--ink:#202529;--muted:#60696d;--red:#ee5d23;--line:#dfe3e4}
 #stage{background:radial-gradient(ellipse at 45% 35%,#fff,#edf0f1 89%)!important}
-#stage #view{filter:none}#stage[data-finish=wire]{background-color:#fafaf7!important;background-image:radial-gradient(#d9dcd8 .7px,transparent .8px)!important;background-size:19px 19px!important}
+#stage #view{filter:none}#stage[data-finish=wire]{background-color:#fafaf7!important;background-image:none!important;background-size:19px 19px!important}
 header{box-shadow:none;border-bottom:1px solid #e0e3e4}header button[data-mode]{font-size:14px;font-weight:500}header button[data-mode][aria-pressed=true]{color:#171b1e!important;font-weight:650}
 #stage .gestures{display:none}
 #stage #tray .toolbar{padding:6px 8px;gap:3px;border-radius:12px;background:#fffffff5;box-shadow:0 3px 15px #17282f0a;border:1px solid #dce0e1}
@@ -13873,21 +13873,49 @@ p=instanceMatrix*p;norm=mat3(instanceMatrix)*norm;
 vec4 mv=modelViewMatrix*p;n=normalize(normalMatrix*norm);z=-mv.z;gl_Position=projectionMatrix*mv;}`,
 fragmentShader:`varying vec3 n;varying float z;
 void main(){gl_FragColor=vec4(normalize(n)*.5+.5,clamp(.52+log2(max(z,.01))*.06,.01,1.));}`})
-const edgePass=new si({uniforms:{image:{value:lineRT.texture},px:{value:new Zt()}},vertexShader:`varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}`,fragmentShader:`
+// Technical ink is composited over flat geometry. Cables are drawn only in the base pass.
+const edgePass=new si({transparent:true,depthWrite:false,depthTest:false,
+uniforms:{image:{value:lineRT.texture},px:{value:new Zt()}},
+vertexShader:`varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}`,
+fragmentShader:`
 uniform sampler2D image;uniform vec2 px;varying vec2 v;
-float edge(vec4 a,vec4 b){return max(smoothstep(.25,.59,length(a.rgb-b.rgb)),smoothstep(.005,.014,abs(a.a-b.a)));}
-vec4 sampleLine(vec2 uv25){vec4 c=texture2D(image,uv25);vec4 r=texture2D(image,uv25+vec2(px.x,0.));vec4 t=texture2D(image,uv25+vec2(0.,px.y));
-float e=max(edge(c,r),edge(c,t));float silhouette=step(.1,max(abs(c.a-r.a),abs(c.a-t.a)));
-float alpha=max(max(c.a,r.a),t.a);if(alpha<.01)return vec4(0.);
-return vec4(mix(vec3(.986,.987,.978),vec3(.22,.25,.26),e*(.80+.2*silhouette)),1.);}
-void main(){vec2 f=px*.5;vec4 col=(sampleLine(v-f)+sampleLine(v+f)+sampleLine(v+vec2(f.x,-f.y))+sampleLine(v+vec2(-f.x,f.y)))*.25;
-if(col.a<.01)discard;gl_FragColor=vec4(max(vec3(0.),vec3(.986,.987,.978)-(vec3(.986,.987,.978)-col.rgb/col.a)*1.52),col.a);}`})
+float ink(vec4 a,vec4 b){
+ if(min(a.a,b.a)<.01)return max(a.a,b.a) > .01 ? .82 : 0.;
+ float crease=smoothstep(.46,.71,length(a.rgb-b.rgb));
+ float stepZ=smoothstep(.006,.026,abs(a.a-b.a));
+ return max(.32*crease,.62*stepZ);
+}
+void main(){
+ vec4 c=texture2D(image,v);
+ float x=ink(c,texture2D(image,v+vec2(px.x,0.)));
+ float y=ink(c,texture2D(image,v+vec2(0.,px.y)));
+ gl_FragColor=vec4(.095,.148,.166,max(x,y));
+}`})
 let sheetMesh=new Re(new mn(2,2),edgePass);sheetMesh.frustumCulled=false;sheetScene.add(sheetMesh)
-function drawEdges(cam){
-let last=s.overrideMaterial,rt=o.getRenderTarget(),scale=Math.min(2,Math.sqrt(6500000/(e.width*e.height))),width=Math.round(e.width*scale),height=Math.round(e.height*scale)
-lineRT.setSize(width,height);edgePass.uniforms.px.value.set(1/width,1/height)
-try{s.overrideMaterial=technical;o.setRenderTarget(lineRT);o.render(s,cam)}finally{s.overrideMaterial=last;o.setRenderTarget(rt)}
-o.render(sheetScene,sheetCam)
+function drawEdges(cam,skip){
+ const last=s.overrideMaterial,rt=o.getRenderTarget(),auto=o.autoClear,alpha=o.getClearAlpha();
+ const width=e.width,height=e.height;
+ lineRT.setSize(width,height);edgePass.uniforms.px.value.set(1/width,1/height);
+ o.render(s,cam);
+ try{
+  for(const obj of skip)obj.visible=false;
+  s.overrideMaterial=technical;o.setClearAlpha(0);o.setRenderTarget(lineRT);o.render(s,cam);
+  o.setRenderTarget(rt);o.autoClear=false;o.render(sheetScene,sheetCam);
+ }finally{
+  o.autoClear=auto;o.setClearAlpha(alpha);o.setRenderTarget(rt);s.overrideMaterial=last;
+  for(const obj of skip)obj.visible=true;
+ }
+}
+function paperR3(shader){
+ shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+ vec3 c3=diffuseColor.rgb;
+ float l3=clamp(dot(c3,vec3(.2126,.7152,.0722)),0.,1.);
+ float chroma3=max(c3.r,max(c3.g,c3.b))-min(c3.r,min(c3.g,c3.b));
+ float paper3=.66+.27*sqrt(l3);
+ #ifdef USE_MAP
+ paper3=mix(.14,paper3,smoothstep(.008,.15,l3));
+ #endif
+ diffuseColor.rgb=mix(vec3(.964,.985,1.)*paper3,c3,smoothstep(.19,.48,chroma3));`);
 }
 function porcelain(shader){
 shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
@@ -13895,7 +13923,7 @@ vec3 original25=diffuseColor.rgb;
 float value25=dot(original25,vec3(.2126,.7152,.0722));
 float chroma25=max(max(original25.r,original25.b),original25.g)-min(min(original25.r,original25.b),original25.g);
 float signal25=smoothstep(.13,.5,chroma25);
-float finish25=.21+.59*pow(clamp(value25,0.,1.),.28);
+float finish25=.048+.23*smoothstep(.01,.12,value25)+.38*smoothstep(.12,.40,value25)+.22*smoothstep(.40,.87,value25);
 diffuseColor.rgb=mix(vec3(.966,.988,1.)*finish25,original25,signal25);`)
 }
 
@@ -13906,31 +13934,45 @@ function studioR2(shader){
  float yR2=clamp(dot(sourceR2,vec3(.2126,.7152,.0722)),0.,1.);
  float rangeR2=max(sourceR2.r,max(sourceR2.g,sourceR2.b))-min(sourceR2.r,min(sourceR2.g,sourceR2.b));
  float signalR2=smoothstep(.10,.34,rangeR2/max(.08,yR2));
- float toneR2=mix(.027+.72*yR2,.44+.37*sqrt(yR2),smoothstep(.025,.29,yR2));
+ float toneR2=mix(.021+.85*yR2,.32+.48*sqrt(yR2),smoothstep(.045,.36,yR2));
  diffuseColor.rgb=mix(vec3(.968,.986,.987)*toneR2,sourceR2,signalR2);`);
 }
 function render24(cam){
-let old=[],flag=o.shadowMap.enabled,plain=finish24!=='solid',wire=finish24==='wire'
+let skip=[],old=[],flag=o.shadowMap.enabled,plain=finish24!=='solid',wire=finish24==='wire'
 o.shadowMap.enabled=!plain
 s.traverseVisible(obj=>{
-if(!obj.isMesh)return
+if(!obj.isMesh){if(wire&&(obj.isLine||obj.isPoints||obj.isSprite))skip.push(obj);return}
 let m=obj.material
 if(!m||Array.isArray(m))return
 if(obj===w||obj===R||obj===_?.shadow||obj.renderOrder===-2){if(plain){old.push([obj,m,true]);obj.visible=false}return}
-if(wire){if(m.transparent&&m.opacity<.12){old.push([obj,m,true]);obj.visible=false}return}if(!m.color||m.isShaderMaterial||m.isMeshBasicMaterial&&!m.map&&!wire)return
+if(!m.visible||!m.colorWrite||m.isShaderMaterial||!m.color||obj.renderOrder>=4){
+ if(wire)skip.push(obj);
+ return
+}
+const plane=d?.cableMaterials?.indexOf(m)??-1;
+if(wire&&(plane>=0||m.transparent||obj.geometry?.type==='TubeGeometry')){
+ skip.push(obj);
+ if(plane<0)return
+}
+if(m.isMeshBasicMaterial&&!m.map&&!wire)return
 let row=cache24.get(m)
 if(!row){row={};cache24.set(m,row);m.addEventListener('dispose',()=>{for(let z of Object.values(row))z.dispose()})}
 let next=row[finish24]
-if(!next){next=row[finish24]=plain?new Xe():m.clone();next.onBeforeCompile=plain?porcelain:next.isMeshStandardMaterial?studioR2:m.onBeforeCompile}
-next.color.copy(m.color);next.opacity=m.opacity;next.transparent=m.transparent;next.side=m.side;next.vertexColors=m.vertexColors;next.depthWrite=m.depthWrite;next.map=clean24(m.map);next.alphaTest=m.alphaTest
-if(wire){next.wireframe=true;next.map=null;next.color.setHex(0x414b51);next.transparent=true;next.opacity=.37}
+if(!next){next=row[finish24]=plain?new Xe():m.clone();next.onBeforeCompile=wire?paperR3:plain?porcelain:next.isMeshStandardMaterial?studioR2:m.onBeforeCompile}
+next.color.copy(m.color);next.opacity=m.opacity;next.transparent=m.transparent;next.side=m.side;next.vertexColors=m.vertexColors;next.depthWrite=m.depthWrite;next.map=plain&&!wire?clean24(m.map):m.map;next.alphaTest=m.alphaTest;next.depthTest=m.depthTest;next.visible=m.visible
+if(wire&&plane>=0){
+ next.onBeforeCompile=m.onBeforeCompile;
+ // Keep the original plane colours in sync with the legend.
+ next.transparent=true;next.depthWrite=false;
+ next.opacity=m.opacity*(p?.cards===8192 ? .19 : .38)
+}
 else if(!plain&&next.isMeshStandardMaterial){const alloy=m.metalness>=.45;
  next.roughness=alloy?Math.max(.31,Math.min(.48,m.roughness)):Math.max(.51,Math.min(.8,m.roughness));
  next.metalness=alloy?Math.min(.68,m.metalness):m.metalness*.60;
  next.normalMap=m.normalMap;next.roughnessMap=m.roughnessMap;}
 old.push([obj,m,false]);obj.material=next
 })
-try{if(wire)drawEdges(cam);else o.render(s,finish24==='plan'?ortho24:cam)}finally{for(let [obj,m,hidden] of old){obj.material=m;if(hidden)obj.visible=true}o.shadowMap.enabled=flag}
+try{if(wire)drawEdges(cam,skip);else o.render(s,finish24==='plan'?ortho24:cam)}finally{for(let [obj,m,hidden] of old){obj.material=m;if(hidden)obj.visible=true}o.shadowMap.enabled=flag}
 }
 ;function q(A){let E=_?.core?.root;_&&_===m&&!E?.visible&&rt();let H=E?.visible&&!M.has(v?.root)?E:_?.root??d.root;if(!N&&!M.has(H)){let J=H===E?E.children.find(U=>U.visible):H;o.compile(J,A,s),J.traverseVisible(({material:U})=>$(U?.map))}else if(E?.visible){let J=_.core.parts.find(({object:U})=>U.visible);$(J.top.material.map)}render24(A),N||M.add(H)}let et=[],nt=[];function G(A,E){P(),N&&(oe(null),mt(!1)),_&&Ft(null),m&&p.chip!==A.chip&&(T(m.root),T(m.shadow),m=null),b&&p.model==="flex"!=(A.model==="flex")&&(T(b.root),T(b.shadow),b=null),g&&p.model!==A.model&&(T(g.root),T(g.shadow),g=null);let H=new Set;d&&(d.root.traverse(({material:lt})=>{lt?.map?.userData.shared&&H.add(lt.map)}),s.remove(d.root),et.push(d.root)),p?.model!==A.model&&(W&&T(W.root),R&&T(R),X=Z=R=void 0,W=null),p=A,A.model==="a2"?(d=g3(),d.route=lt=>d.paths.get(lt.id),d.cabinets=Array.from({length:4},(lt,At)=>({x:fi(At),z:0})),Object.assign(d,{baseY:-10.43,d:5.28,span:30,depth:10.56})):d=u4(A,E),s.add(d.root),d.root.traverse(lt=>{lt.isMesh&&(lt.castShadow=lt.receiveShadow=!lt.material.isMeshBasicMaterial,H.delete(lt.material.map))});for(let lt of H)L.delete(lt),lt.dispose();if(A.rows>1||d.centralBank){let lt=new Ge(new ln(5.54,20.55,d.d*2+.08),new Xe({colorWrite:!1}),A.count),At=new Ie;if(d.cabinets.forEach(({x:St,z:dt},xt)=>lt.setMatrixAt(xt,At.makeTranslation(St,.026,dt))),lt.renderOrder=-5,d.root.add(lt),A.cards!==8192){d.occlusion=new Le,d.occlusion.renderOrder=-1;for(let St of d.root.children)d.cableMaterials.includes(St.material)&&d.occlusion.add(new Re(St.geometry,lt.material));d.root.add(d.occlusion)}}let J=new Ge(new mn,new Xe({color:1515824,map:S,transparent:!0,depthWrite:!1}),A.count*2),U=new An;U.rotation.x=-Math.PI/2;let ct=new we,pt=A.model==="a2"?6.58:5.9;d.cabinets.forEach(({x:lt,z:At},St)=>{for(let dt=0;dt<2;dt++)U.scale.set((pt+1.4*dt)*2.43,(d.d*2+2*dt)*2.43,1),U.position.set(lt+.82*dt,d.baseY,At-.81*dt),U.updateMatrix(),J.setMatrixAt(St*2+dt,U.matrix),J.setColorAt(St*2+dt,ct.setScalar(dt?3.1:1))}),J.material.opacity=.48,J.renderOrder=-2,d.root.add(J),at()}function at(){w.position.y=_?_.floorY-.02:N?-.95:d.baseY-.01;let A=Math.max(d.span,d.depth);w.scale.setScalar(_?.24:N?.41:Math.max(1,A/32)),l.minDistance=_?1.2:N?2:6.8,l.maxDistance=_?190:N?400:Math.max(400,A*18),a.far=l.maxDistance+2*A,a.updateProjectionMatrix(),l.maxPolarAngle=N||_?.kind==="npu"?Math.PI-.03:Math.PI/2,s.environmentIntensity=_?.53:N?.55:.43;let E=_?_.kind==="npu"?11:6:N?["850","850e","650e"].includes(p.model)?18:11:Math.max(24,A*.81);f.position.set(-17,23,16).multiplyScalar(Math.max(1,E/22)),Object.assign(f.shadow.camera,{left:-E,right:E,top:E,bottom:-E,near:1,far:Math.max(66,3.82*E)}),f.shadow.camera.updateProjectionMatrix(),f.shadow.normalBias=_?.004:N?.009:Math.max(.023,E*.0011),V()}function V(){o.shadowMap.needsUpdate=!0,Pe()}let I=new oo,K=new Zt,it,ut,ft,B=!0,st=!1,O=null,W,N=!1,X,Z,R,F,k,j=null,Q=new Le;s.add(Q);let ot=document.getElementById("flow"),yt=Array.from(ot.children),Lt=0,Et=new D,te=new ds(1,14,10),z=matchMedia("(prefers-reduced-motion: reduce)").matches;function P(){for(let A of Q.children)A.geometry!==te&&A.geometry.dispose(),nt.push(A.material);F&&(F.traverse(A=>{A.material?.emissive&&A.material.emissive.setHex(0)}),F=null),O=null,k=null,ot.hidden=!0,Q.clear(),Pe()}function bt(A,E=null){let H=A&&_?g.select(A):null;if(H&&_.atlasTopology&&O?.curve===H.curve)return Pe();P(),A&&(O=H??E??d.route(A),Lt=ht(O),O.upper&&ht(O.upper),ot.hidden=z)}function ht(A){let{curve:E,samples:H,radius:J}=A,U=_?.026:p.model==="650e"?.019:J+.028;function ct(St,dt,xt,kt){let Vt=new Re(St,new Xe({color:dt,opacity:xt,transparent:!0,depthTest:!1,depthWrite:!1}));return Vt.renderOrder=kt,Q.add(Vt),Vt}let pt=!!A.terminals;ct(new Ao(E,H.length-1,U*2.6,8),16737570,pt?.18:.24,4);let lt=new Ao(E,H.length-1,U,8),At=ct(lt,16739106,1,5);if(pt){At.material.depthTest=!0;let St=lt.attributes.uv,dt=A.distances,xt=Math.max(.84,dt.at(-1)/96);for(let Vt=0;Vt<H.length;Vt++)for(let he=0;he<=8;he++)St.setX(9*Vt+he,dt[Vt]/xt);let kt=new Re(lt,new si({depthWrite:!1,depthFunc:El,transparent:!0,vertexShader:`varying float segment;
           void main() {
